@@ -37,7 +37,7 @@ For each frame, query deposit balances at the recorded head. These include trans
 | `journal` | Multiset differences in newly committed postings. Inspect `discrepancy.extra` and `discrepancy.missing`. The report gives one witness per available side. |
 | `posted` | SQL balances after the batch |
 
-A rejection establishes a violation of this profile for the supplied observations. Adapter failures, including contradictory readings of one block hash, exit 2. An RPC log alone cannot establish chain authenticity or complete scanning.
+A rejection establishes a violation of this profile for the supplied observations. Adapter failures, including contradictory readings of one block hash, exit 2. The [typed Lean checker](../StablecoinLedger.lean) independently checks repeated hashes. On direct Lean input, it reports `headers` at the first frame whose block conflicts with a later observation. `Valid.same_block` applies to all pairs of views. An RPC log alone cannot establish chain authenticity or complete scanning.
 
 ## Evidence boundary
 

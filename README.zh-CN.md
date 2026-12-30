@@ -52,9 +52,10 @@ python3 -S scripts/contrast.py examples/good.json examples/bad.json --verify "$o
 
 ## Lean 可以证明什么
 
-[入口定理](StablecoinLedger.lean)给出了检查器的可靠性 `sound` 和完备性 `complete`。运行时只需比较相邻链视图与当前批次，证明结论则覆盖**每次提交完成后的全部历史分录**。
+[入口定理](StablecoinLedger.lean)给出了检查器的可靠性 `sound` 和完备性 `complete`。检查器比较相邻链视图来核对新增分录，同时核对同一区块在所有视图中的内容。证明结论覆盖**每次提交完成后的全部历史分录**。
 
 - [确认深度与订单匹配](StablecoinLedger/Model.lean)从相同锚点检查连续块链。`ready_iff_depth` 证明截取的前缀和按区块高度计算的确认条件一致。每条转账都必须匹配专属地址与付款人。订单只允许一次全额收款，之后可按授权限额退款。
+- [跨视图一致性](tests/History.lean)由 `Valid.same_block` 保证。即使中途切换过分支，只要两次观测的区块哈希相同，高度、父区块哈希和按顺序记录的转账都必须一致。
 - [账本变更](StablecoinLedger/Journal.lean)证明对消失的分录逐笔冲正、对新增的分录逐笔入账，可以把任意筛选条件下的旧净额更新为新净额。事件身份同时包含链、代币、区块哈希、交易哈希和日志序号。相同交易重新入链时，区块哈希会区分两次出现。
 - [任意提交点的对账](StablecoinLedger.lean)覆盖任意事件和订单组合。达到确认要求的每条日志在净额上恰好计入一次，当前无效的键净额为零，SQLite 余额与真实分录累加结果一致。即使在单次提交中凭空增加一笔收款并立即冲正，仍会违反该批次的要求。
 - [错误定位](StablecoinLedger/Diagnostics.lean)按出现次数比较分录。拒绝证书证明 `¬ Valid sample` 和首个失败类别。发生账本错配时，还会逐一证明报告里多出或缺失的分录。
@@ -79,6 +80,8 @@ curl -fLsS "https://codeload.github.com/circlefin/stablecoin-evm/tar.gz/$rev" -o
 单独保存新记录可以运行 `python3 -S scripts/capture.py "$out/oz"` 和 `python3 -S scripts/capture.py --circle "$out/circle.tar.gz" "$out/circle"`。目标目录必须尚不存在。复验环境为 Node 24.15.0、npm 11.12.1、Python 3.13.2、SQLite 3.47.1。Ganache 可能提示 µWS 原生模块不可用，随后使用 Node.js 实现。整条链在进程内运行，不监听网络端口。
 
 [链端采集器](scripts/chain.mjs)核对部署代码，使用 viem 解码成功回执中的事件并与原始调用数据比对，另查 `eth_getLogs` 和 `balanceOf`，然后实际执行本地快照与回退。[实验程序](scripts/capture.py)对每次提交分别启动三个进程。COMMIT 前强制退出后必须没有改变。COMMIT 后强制退出模拟确认丢失。第三个进程重试，检查分录、有效记录和余额完全不变。
+
+[离线 SQLite 回归测试](tests/check.py)从空数据库开始，此时两笔付款和一笔退款均已确认，商户只收到两次相同的退款通知。程序补扫出两笔付款，先入账再退款。视图退回锚点后，三笔分录全部冲正。再次切回原分支并打乱通知顺序，逐单余额恢复正确。每一步都会立即重试并检查数据库是否保持不变。
 
 `--capture` 逐字节比较四份 OpenZeppelin 记录。`--circle` 还会重新编译并部署 Circle 的实现、依赖库和代理，再核对另外四份记录。所有本地实验依赖都锁定在 [package-lock.json](package-lock.json) 中。Circle 使用的旧版本编译器和库与该发行版配套。
 

@@ -12,6 +12,7 @@ from tempfile import TemporaryDirectory
 ROOT = Path(__file__).resolve().parent.parent
 EXAMPLES = ROOT / "examples"
 sys.path.insert(0, str(ROOT / "scripts"))
+import merchant
 import model
 import verify
 
@@ -41,7 +42,7 @@ def evidence(data):
     defects = []
     for i, f in enumerate(data["frames"]):
         expected = Counter()
-        height = f["blocks"][-1]["height"]
+        height = f["blocks"][-1]["height"] if f["blocks"] else policy["anchorHeight"]
         for b in f["blocks"]:
             if height - b["height"] + 1 < policy["confirmations"]:
                 continue
@@ -64,6 +65,52 @@ def evidence(data):
         if any(actual[k] != expected[k] for k in keys):
             defects.append(i)
     return defects
+
+
+def cold_sweep(tmp):
+    """Start SQLite at the refund head, unwind to the anchor and scan again."""
+    for label, folder in [("local", EXAMPLES), ("circle", EXAMPLES / "circle")]:
+        data = case("good", folder)
+        policy = data["policy"]
+        settled = data["frames"][-1]
+        head = {k: settled[k] for k in ("blocks", "wallet", "notices")}
+        refund, repeated = head["notices"]
+        assert refund == repeated
+        empty = dict(blocks=[], wallet=[0, 0], notices=[refund])
+        path = tmp / f"{label}.sqlite"
+        merchant.initialize(path, policy["orders"])
+        frames = []
+
+        def submit(frame):
+            before = merchant.readback(path, policy["orders"])[0]
+            merchant.refresh(path, policy, frame)
+            committed = merchant.readback(path, policy["orders"])
+            merchant.refresh(path, policy, frame)
+            assert merchant.readback(path, policy["orders"]) == committed
+            journal, posted, active = committed
+            assert journal[:len(before)] == before
+            assert posted == frame["wallet"]
+            assert len(active) == (3 if frame["blocks"] else 0)
+            frames.append(dict(frame, batch=journal[len(before):], posted=posted))
+
+        # A duplicated refund notice is the only wake-up. Both original
+        # payments have to be discovered in the same catch-up transaction.
+        submit(head)
+        rows = frames[0]["batch"]
+        assert [(r["orderId"], r["delta"]) for r in rows] == [
+            (4101, 1000000), (4102, 1000000), (4101, -250000)]
+        assert rows[-1]["key"] == refund
+        submit(empty)
+        assert frames[1]["batch"] == [dict(r, delta=-r["delta"]) for r in rows]
+        submit(dict(head, notices=[r["key"] for r in reversed(rows)]))
+        assert frames[2]["batch"] == [rows[1], rows[0], rows[2]]
+        data["frames"] = frames
+        assert evidence(data) == []
+        src = tmp / f"{label}-cold.json"
+        src.write_text(json.dumps(data))
+        report = cli(0, src)
+        assert report["accepted"] and report["qualified"] == [3, 0, 3]
+    print("SQLite cold sweeps, empty-branch reversals and retries checked for both tokens.")
 
 
 def roundtrips(tmp):
@@ -158,6 +205,12 @@ def malformed(tmp):
         obj = json.loads(raw)
         edit(obj)
         invalid.append(json.dumps(obj).encode())
+    # Keep the CLI's format-level rejection even for nonadjacent observations.
+    conflicting = case()
+    conflicting["frames"].append(deepcopy(conflicting["frames"][0]))
+    conflicting["frames"][-1]["blocks"][0]["transfers"] = []
+    conflicting["frames"][-1].update(wallet=[0, 0], notices=[])
+    invalid.append(json.dumps(conflicting).encode())
     src, dst = tmp / "invalid.json", tmp / "invalid.lean"
     for buf in invalid:
         src.write_bytes(buf)
@@ -297,6 +350,7 @@ if __name__ == "__main__":
         raise RuntimeError("tests require assertions")
     with TemporaryDirectory(prefix="merchant-tests-") as directory:
         tmp = Path(directory)
+        cold_sweep(tmp)
         combinations()
         malformed(tmp)
         mutations(tmp)

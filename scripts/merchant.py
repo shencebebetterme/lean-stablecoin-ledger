@@ -62,6 +62,8 @@ def readback(path, orders):
 
 def eligible(policy, frame):
     """The worker looks at mined heights. The verifier separately takes a prefix."""
+    if not frame["blocks"]:
+        return {}  # Back at the anchor. Any previous active rows must be reversed.
     head = frame["blocks"][-1]["height"]
     result = {}
     for block in frame["blocks"]:
@@ -108,13 +110,19 @@ def refresh(path, policy, frame, by_amount=False, crash="none"):
     db.execute("PRAGMA foreign_keys=ON")
     candidates = eligible(policy, frame)
     queue = [tuple(note[k] for k in KEY_NAMES) for note in frame["notices"]]
+    # On a cold scan the payment and its refund can first qualify together.
+    # Keep first-notice order among payments, then handle refunds against
+    # the funded orders. The scan supplies every missing notification.
+    pending = dict.fromkeys(k for k in queue + list(candidates) if k in candidates)
+    deposits = {o["deposit"] for o in policy["orders"]}
+    ordered = sorted(pending, key=lambda k: candidates[k][1] not in deposits)
     db.execute("BEGIN IMMEDIATE")
     for *key, order, delta in db.execute("SELECT * FROM active ORDER BY rowid").fetchall():
         if tuple(key) not in candidates:
             db.execute("INSERT INTO journal VALUES (NULL,?,?,?,?,?,?,?)", (*key, order, -delta))
             db.execute("DELETE FROM active WHERE " + BY_KEY, key)
-    for key in queue + list(candidates):
-        if key not in candidates or db.execute("SELECT 1 FROM active WHERE " + BY_KEY, key).fetchone():
+    for key in ordered:
+        if db.execute("SELECT 1 FROM active WHERE " + BY_KEY, key).fetchone():
             continue
         order, delta = lookup(db, *candidates[key], by_amount)
         row = (*key, order, delta)

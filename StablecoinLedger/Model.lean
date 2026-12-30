@@ -108,6 +108,11 @@ def Frame.headers (f : Frame) (p : Policy) : Bool :=
     b.transfers.all fun e =>
       e.key.chainId == p.chainId && e.key.token == p.token && e.key.blockHash == b.hash
 
+/-- Reobserving a block across any number of forks must preserve the height,
+parent and ordered transfers. Different blocks can reuse a transaction hash. -/
+abbrev Frame.Agrees (f : Frame) (later : List Frame) : Prop :=
+  ∀ b ∈ f.blocks, ∀ c ∈ later.flatMap Frame.blocks, b.hash = c.hash → b = c
+
 def Frame.routed (f : Frame) (p : Policy) : Bool :=
   f.logs.all (fun e => p.orders.any (routes e)) &&
   decide (f.logs.map (fun e => (e.key.txHash, e.key.logIndex))).Nodup &&

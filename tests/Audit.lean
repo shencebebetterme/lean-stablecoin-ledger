@@ -24,6 +24,7 @@ run_cmd do
 
 #print axioms StablecoinLedger.transport
 #print axioms StablecoinLedger.ready_iff_depth
+#print axioms StablecoinLedger.Valid.same_block
 #print axioms StablecoinLedger.at_cut
 #print axioms StablecoinLedger.sound
 #print axioms StablecoinLedger.complete

@@ -1,8 +1,9 @@
 import StablecoinLedger.Diagnostics
 
 /-! Verification of committed merchant refreshes against finality-qualified
-receipts. The executable checker examines only the current batch and two
-consecutive views. Soundness accounts for the entire journal at every cut. -/
+receipts. The checker compares adjacent views for journal adjustments and
+all repeated block observations for consistency. Soundness accounts for
+the entire journal at every cut. -/
 
 namespace StablecoinLedger
 
@@ -26,9 +27,11 @@ def inspect (p : Policy) (index : Nat) (past : List Key) (prior : List Posting) 
     List Frame → Option (Nat × Reason)
   | [] => none
   | f :: frames =>
-    match f.review p past prior with
-    | some reason => some (index, reason)
-    | none => inspect p (index + 1) (f.visible past) (f.active p) frames
+    if f.Agrees frames then
+      match f.review p past prior with
+      | some reason => some (index, reason)
+      | none => inspect p (index + 1) (f.visible past) (f.active p) frames
+    else some (index, .headers)
 
 def problem (t : Trace) : Option (Nat × Reason) :=
   if t.policy.ok && !t.frames.isEmpty then inspect t.policy 0 [] [] t.frames
@@ -53,7 +56,7 @@ def History (p : Policy) (past : List Key) (prior journal : List Posting) :
     List Frame → Prop
   | [] => True
   | f :: fs =>
-    f.headers p = true ∧ f.routed p = true ∧ f.limits p = true ∧
+    (f.headers p = true ∧ f.Agrees fs) ∧ f.routed p = true ∧ f.limits p = true ∧
     f.wallet = balances p (book p f.logs) ∧ f.known past = true ∧
     f.batch.Perm (adjustments prior (f.active p)) ∧
     Reconciled p (journal ++ f.batch) f ∧
@@ -61,6 +64,29 @@ def History (p : Policy) (past : List Key) (prior journal : List Posting) :
 
 def Valid (t : Trace) : Prop :=
   t.policy.ok = true ∧ t.frames ≠ [] ∧ History t.policy [] [] [] t.frames
+
+private theorem History.consistent {p : Policy} {past : List Key}
+    {prior journal : List Posting} {fs : List Frame} (h : History p past prior journal fs) :
+    (fs.flatMap Frame.blocks).Pairwise (fun b c => b.hash = c.hash → b = c) := by
+  induction fs generalizing past prior journal with
+  | nil => simp
+  | cons f fs ih =>
+    obtain ⟨⟨headers, agree⟩, _, _, _, _, _, _, tail⟩ := h
+    simp only [Frame.headers, Bool.and_eq_true, decide_eq_true_eq] at headers
+    have unique := (List.nodup_cons.mp headers.1.1.2).2
+    have distinct := List.pairwise_map.mp unique
+    rw [List.flatMap_cons, List.pairwise_append]
+    exact ⟨distinct.imp (fun ne eq => False.elim (ne eq)), ih tail, agree⟩
+
+/-- A block hash determines one complete observed block throughout a valid
+recording, including after switching away from its branch and back. -/
+theorem Valid.same_block {t : Trace} (h : Valid t) {f g : Frame} {b c : Block}
+    (hf : f ∈ t.frames) (hb : b ∈ f.blocks) (hg : g ∈ t.frames) (hc : c ∈ g.blocks)
+    (hash : b.hash = c.hash) : b = c := by
+  have p := History.consistent h.2.2
+  have all := List.Pairwise.forall_of_forall_of_flip (fun _ _ _ => rfl) p
+    (p.imp (fun rule eq => (rule eq.symm).symm))
+  exact all (List.mem_flatMap.mpr ⟨f, hf, hb⟩) (List.mem_flatMap.mpr ⟨g, hg, hc⟩) hash
 
 private theorem branch_none {α : Type} (c : Prop) [Decidable c] (x y : Option α) :
     (if c then x else y) = none ↔ (c ∧ x = none) ∨ (¬ c ∧ y = none) := by
@@ -76,8 +102,12 @@ private theorem review_ok (f : Frame) (p : Policy) (past : List Key) (prior : Li
 private theorem advance_ok (i : Nat) (f : Frame) (fs : List Frame)
     (p : Policy) (past : List Key) (prior : List Posting) :
     inspect p i past prior (f :: fs) = none ↔
-    f.review p past prior = none ∧ inspect p (i + 1) (f.visible past) (f.active p) fs = none := by
-  cases h : f.review p past prior <;> simp [inspect, h]
+    f.Agrees fs ∧ f.review p past prior = none ∧
+      inspect p (i + 1) (f.visible past) (f.active p) fs = none := by
+  by_cases agree : f.Agrees fs
+  · rw [inspect, ite_eq_left agree, and_iff_right agree]
+    cases f.review p past prior <;> simp
+  · simp [inspect, agree]
 
 private theorem balanced {a b : List Posting} (p : Policy)
     (h : ∀ s, net s a = net s b) : balances p a = balances p b := by
@@ -111,9 +141,9 @@ private theorem replay_sound {p : Policy} {i : Nat} {past : List Key}
   | nil => trivial
   | cons f fs ih =>
     rw [advance_ok, review_ok] at h
-    obtain ⟨⟨ha, hr, hl, hw, hm, hj, hb⟩, ht⟩ := h
+    obtain ⟨agree, ⟨ha, hr, hl, hw, hm, hj, hb⟩, ht⟩ := h
     have next := extend hu hp hr hj hb
-    exact ⟨ha, hr, hl, hw, hm, hj, next, ih (Frame.routed_unique hr) next.amounts ht⟩
+    exact ⟨⟨ha, agree⟩, hr, hl, hw, hm, hj, next, ih (Frame.routed_unique hr) next.amounts ht⟩
 
 private theorem replay_complete {p : Policy} {past : List Key}
     {prior journal : List Posting} {fs : List Frame}
@@ -122,9 +152,9 @@ private theorem replay_complete {p : Policy} {past : List Key}
   | nil => rfl
   | cons f fs ih =>
     rw [advance_ok, review_ok]
-    obtain ⟨ha, hr, hl, hw, hm, hj, hn, ht⟩ := h
+    obtain ⟨⟨ha, agree⟩, hr, hl, hw, hm, hj, hn, ht⟩ := h
     have hb := hn.balances_match.trans (balanced p hn.amounts)
-    exact ⟨⟨ha, hr, hl, hw, hm, hj, hb⟩, ih ht _⟩
+    exact ⟨agree, ⟨ha, hr, hl, hw, hm, hj, hb⟩, ih ht _⟩
 
 theorem check_iff (t : Trace) :
     check t = true ↔ t.policy.ok = true ∧ t.frames ≠ [] ∧ inspect t.policy 0 [] [] t.frames = none := by

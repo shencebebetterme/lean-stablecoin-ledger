@@ -52,9 +52,10 @@ The single-record verifier returns **0** for acceptance, **1** for a kernel-chec
 
 ## What Lean establishes
 
-The [entry point](StablecoinLedger.lean) proves `sound` and `complete` for the typed trace. The checker examines adjacent views. The specification quantifies over the **whole committed journal at every cut**.
+The [entry point](StablecoinLedger.lean) proves `sound` and `complete` for the typed trace. The checker compares adjacent views for journal changes and all observations of a block for consistency. The specification covers the **whole committed journal at every cut**.
 
 - [Block depth and routing](StablecoinLedger/Model.lean) follow a contiguous suffix after a common anchor. `ready_iff_depth` relates the accepted prefix to a block-height threshold. Each transfer must match a dedicated deposit address and payer. A single full payment may be followed by bounded refunds.
+- [Cross-view consistency](tests/History.lean) follows from `Valid.same_block`. Two observations with the same block hash must have identical height, parent and ordered transfers, even across a switch away from a branch and back.
 - [Journal transport](StablecoinLedger/Journal.lean) proves that reversing disappeared postings and entering new ones takes any selected net from the previous canonical rebuild to the next. The event identity includes chain, token, block hash, transaction hash and log index. A re-mined transaction has a different occurrence.
 - [Prefix reconciliation](StablecoinLedger.lean) proves the amount for every selection of keys and orders. Each eligible occurrence contributes its signed amount exactly once in the net, each absent key nets to zero, and SQLite balances agree. A spurious credit and its immediate reversal in the same commit still violate the required batch.
 - [Attribution diagnostics](StablecoinLedger/Diagnostics.lean) compare multiplicities. A rejected certificate proves `¬ Valid sample` and the first failure category. On a journal mismatch it also proves each displayed excess or missing row.
@@ -79,6 +80,8 @@ curl -fLsS "https://codeload.github.com/circlefin/stablecoin-evm/tar.gz/$rev" -o
 To save fresh recordings separately, run `python3 -S scripts/capture.py "$out/oz"` and `python3 -S scripts/capture.py --circle "$out/circle.tar.gz" "$out/circle"`. Use new directories. Tested on Node 24.15.0, npm 11.12.1, Python 3.13.2 and SQLite 3.47.1. Ganache can report a µWS native module warning and then use its Node.js fallback. It runs in process without binding a port.
 
 The [capture](scripts/chain.mjs) verifies deployed code, checks successful receipts against viem-decoded events and direct calldata, compares `eth_getLogs` against receipts, reads `balanceOf`, and uses a real local snapshot/revert. [The harness](scripts/capture.py) runs three separate worker processes for each commit. Termination before COMMIT must leave no changes. Termination after COMMIT simulates a lost acknowledgement. A fresh retry must leave the journal, active rows and balances unchanged.
+
+The [offline SQLite regression](tests/check.py) starts with an empty database at a head where both payments and the refund already qualify. Its only notifications are two copies of the refund. The worker finds both deposits by scanning, posts them before the refund, then reverses all three rows when a subsequent view returns to the anchor. Replaying the branch in another notification order restores the correct balances. Each step also checks an immediate retry.
 
 `--capture` compares the four OpenZeppelin records byte for byte. `--circle` also rebuilds the Circle implementation, its library and proxy and compares the other four. Dependencies for these local tests are pinned in [package-lock.json](package-lock.json). The older compiler and contracts in the Circle path reproduce that release's build.
 
