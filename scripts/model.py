@@ -70,7 +70,7 @@ def frame(obj, chain, n, seen):
 
 def decode(data):
     fields(data, "profile", "policy", "frames")
-    require(data["profile"] == "stablecoin-ledger/1", "unknown profile")
+    require(data["profile"] in ("stablecoin-ledger/1", "stablecoin-ledger/mint/1"), "unknown profile")
     policy = parse_policy(data["policy"])
     seen = {}
     frames = [frame(f, policy[0], len(policy[-1]), seen) for f in array(data["frames"], 1, 8)]
@@ -151,9 +151,9 @@ def mismatch(actual, expected):
     return dict(extra=describe(row), missing=describe(partner))
 
 
-def review(policy, frames):
+def review(policy, frames, *, mint=False):
     """Independent model for human diagnostics. Lean checks the first failing stage."""
-    if not policy_ok(policy):
+    if not (mint_policy_ok(policy) if mint else policy_ok(policy)):
         return 0, "policy", None
     orders = policy[-1]
     seen = set()
@@ -208,7 +208,8 @@ theorem refuted : ¬ StablecoinLedger.Valid sample := StablecoinLedger.refute re
 
 def issue(data):
     policy, frames = decode(data)
-    index, reason, discrepancy = review(policy, frames)
+    mint = data["profile"] == "stablecoin-ledger/mint/1"
+    index, reason, discrepancy = review(policy, frames, mint=mint)
     report = dict(accepted=reason is None, frame=index, reason=reason, discrepancy=discrepancy,
                   frames=len(frames), orders=len(policy[-1]), confirmations=policy[2],
                   batchRows=sum(len(f[3]) for f in frames), notices=sum(len(f[2]) for f in frames),
@@ -216,7 +217,7 @@ def issue(data):
                   lastPosted=frames[-1][4])
     inputs = ",\n    ".join(map(literal, frames))
     statement = "none" if reason is None else f"some ({index}, .{reason})"
-    source = f"""import StablecoinLedger
+    source = f"""import StablecoinLedger{'.Rpc' if mint else ''}
 
 set_option maxRecDepth 65536
 set_option maxHeartbeats 20000000
@@ -228,7 +229,7 @@ def sample : StablecoinLedger.Trace where
   frames := [
     {inputs}]
 
-theorem diagnosis : StablecoinLedger.problem sample = {statement} := by decide +kernel
+theorem diagnosis : StablecoinLedger.{'Rpc.mintProblem' if mint else 'problem'} sample = {statement} := by decide +kernel
 
 theorem observations :
     sample.frames.length = {report["frames"]} ∧
@@ -252,5 +253,31 @@ theorem {label}Copies :
     (StablecoinLedger.copies sample {index} {label}Row).1 {cmp}
     (StablecoinLedger.copies sample {index} {label}Row).2 := by decide +kernel
 """
-    source += ACCEPT if report["accepted"] else REJECT
+    if mint:
+        source += MINT_ACCEPT if report["accepted"] else MINT_REJECT
+    else:
+        source += ACCEPT if report["accepted"] else REJECT
     return report, source + "\nend Replay\n"
+
+
+def mint_policy_ok(policy):
+    chain, token, depth, _, _, orders = policy
+    return (chain and token and depth and orders and distinct(o[0] for o in orders) and
+            distinct(o[2] for o in orders) and
+            all(oid and payer == 0 and deposit and due and cap == 0
+                for oid, payer, deposit, due, cap in orders))
+
+
+MINT_ACCEPT = """
+theorem checked : StablecoinLedger.Rpc.mintCheck sample = true := by decide +kernel
+
+theorem result : StablecoinLedger.Rpc.MintValid sample := StablecoinLedger.Rpc.mintSound checked
+"""
+
+MINT_REJECT = """
+theorem rejected : StablecoinLedger.Rpc.mintCheck sample = false := by decide +kernel
+
+theorem refuted : ¬ StablecoinLedger.Rpc.MintValid sample := by
+  intro h
+  exact Bool.false_ne_true (rejected.symm.trans (StablecoinLedger.Rpc.mintComplete h))
+"""

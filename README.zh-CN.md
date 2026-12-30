@@ -1,6 +1,6 @@
 # Lean Stablecoin Ledger · 稳定币商户对账
 
-[English](README.md) · [记录格式](docs/profile.zh-CN.md) · [LeanFactory](https://github.com/shencebebetterme/LeanFactory) · [Apache-2.0](LICENSE)
+[English](README.md) · [接入 RPC 与 SQL 导出](docs/rpc.zh-CN.md) · [归一化记录格式](docs/profile.zh-CN.md) · [LeanFactory](https://github.com/shencebebetterme/LeanFactory) · [Apache-2.0](LICENSE)
 
 **五次提交后，每笔订单的余额都正确。两笔等额收款仍然记错了订单。**
 
@@ -8,7 +8,22 @@
 
 我们用 Ganache 本地链跑了两套合约，分别是[基于 OpenZeppelin 的 ERC-20](contracts/CheckoutToken.sol) 和[通过 FiatTokenProxy 使用的 Circle FiatTokenV2_2](scripts/circle.mjs)。故障是故意注入[商户匹配逻辑](scripts/merchant.py)的。两套资产都是六位小数的测试代币，不涉及真实资金、公共链或发行方服务。
 
-## 一分钟复验
+## 对账客户导出文件
+
+准备独立订单登记表、规范链的 JSON-RPC 区块头与交易回执、代币余额读数、账务分录和逐单余额。[接入指南](docs/rpc.zh-CN.md)说明 CSV 与只读 SQLite 备份两种输入方式。复验只需 Lean 4.35.0 和 Python 3.11+ 标准库，无需连接 RPC、提供私钥或安装 Node。
+
+```sh
+lake build
+out=$(mktemp -d)
+python3 -S scripts/from_rpc.py examples/rpc/circle "$out/audit"
+python3 -S scripts/from_rpc.py examples/rpc/circle "$out/audit" --verify
+```
+
+[Circle 样例](examples/rpc/circle/)用一笔交易支付两个订单，日志索引分别为 0 和 1。重组后同一笔交易进入另一个区块。随后退款 0.250001，两个收款地址余额分别为 **0.984566** 和 **1.234567**。[另一份 SQL 分录](examples/rpc/controls/circle-by-amount.csv)在五次提交中逐单余额完全相同，但两笔付款的归属都错了。
+
+退出码 0 表示已结算且对账通过，1 表示已证明存在差异，2 表示输入或工具错误，3 表示待处理。请读取最外层判定。证据齐全但确认次数不足时，当前账本仍然可能正确。[原生回执证明](StablecoinLedger/Rpc.lean)保留完整交易顺序和原始日志位置。大窗口会显式报告筛选范围。
+
+## 复验归一化记录
 
 安装[指定的 Lean 4.35.0](lean-toolchain) 和 Python 3.11+，在仓库根目录执行。离线复验无需联网、Node.js 或第三方 Python 库。
 

@@ -1,0 +1,26 @@
+{
+  "version": 1,
+  "kind": "payment",
+  "chainId": 31337,
+  "token": "0xe78a0f7e598cc8b0bb87894b0f60dd2a88d6a8ab",
+  "decimals": 6,
+  "confirmations": 2,
+  "anchorHeight": 3,
+  "anchorHash": "0x67185b8a7f01cda45ee8a8a30f52961c0db287212dd6c20e3385dabba8c9c348",
+  "orders": [
+    {
+      "id": 4101,
+      "payer": "0x90f8bf6a479f320ead074411a4b0e7944ea8c9c1",
+      "deposit": "0x22d491bde2303f2f43325b2108d26f1eaba1e32b",
+      "due": "1.234567",
+      "refundCap": "0.250001"
+    },
+    {
+      "id": 4102,
+      "payer": "0x90f8bf6a479f320ead074411a4b0e7944ea8c9c1",
+      "deposit": "0xe11ba2b4d45eaed5996cd0823791e0c93114882d",
+      "due": "1.234567",
+      "refundCap": "0.000000"
+    }
+  ]
+}

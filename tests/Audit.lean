@@ -1,10 +1,10 @@
 import Lean
-import StablecoinLedger
+import StablecoinLedger.Rpc
 
 open Lean in
 run_cmd do
   let modules := #[`StablecoinLedger.Journal, `StablecoinLedger.Model, `StablecoinLedger.Diagnostics,
-                   `StablecoinLedger]
+                   `StablecoinLedger, `StablecoinLedger.Rpc]
   let env ← getEnv
   let mut count : Nat := 0
   let mut seen : Nat := 0
@@ -29,3 +29,11 @@ run_cmd do
 #print axioms StablecoinLedger.sound
 #print axioms StablecoinLedger.complete
 #print axioms StablecoinLedger.attribution_necessary
+#print axioms StablecoinLedger.Rpc.mintSound
+#print axioms StablecoinLedger.Rpc.mintComplete
+#print axioms StablecoinLedger.Rpc.MintValid.distinct
+#print axioms StablecoinLedger.Rpc.Bound.exact_entry
+#print axioms StablecoinLedger.Rpc.Bound.observed
+#print axioms StablecoinLedger.Rpc.Accounted.uncredited
+#print axioms StablecoinLedger.Rpc.Accounted.first_unique
+#print axioms StablecoinLedger.Rpc.settle

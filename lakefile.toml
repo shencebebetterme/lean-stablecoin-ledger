@@ -7,3 +7,4 @@ warningAsError = true
 
 [[lean_lib]]
 name = "StablecoinLedger"
+globs = ["StablecoinLedger", "StablecoinLedger.Rpc"]

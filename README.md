@@ -1,6 +1,6 @@
 # Lean Stablecoin Ledger
 
-[中文](README.zh-CN.md) · [Input format](docs/profile.md) · [LeanFactory](https://github.com/shencebebetterme/LeanFactory) · [Apache-2.0](LICENSE)
+[中文](README.zh-CN.md) · [Import RPC and SQL exports](docs/rpc.md) · [Normalized format](docs/profile.md) · [LeanFactory](https://github.com/shencebebetterme/LeanFactory) · [Apache-2.0](LICENSE)
 
 **Every checkout balance agrees at all five commits. Two deposits still went to the wrong orders.**
 
@@ -8,7 +8,22 @@ A payer sends 1,000,000 base units to each of two checkout addresses. The notifi
 
 This experiment runs locally on Ganache with both [OpenZeppelin ERC-20](contracts/CheckoutToken.sol) and [Circle's FiatTokenV2_2 through FiatTokenProxy](scripts/circle.mjs). The defect is deliberately introduced in the [merchant's order lookup](scripts/merchant.py). All assets are six-decimal test tokens. No public transactions, customer records or issuer services are involved.
 
-## Replay in one minute
+## Reconcile a merchant export
+
+Bring an independent order register, canonical JSON-RPC headers and receipts, token balance reads, journal rows and per-order balances. [The guide](docs/rpc.md) covers CSV and read-only SQLite backups. Use Lean 4.35.0 and Python 3.11+ with the standard library. No RPC endpoint, private key or Node installation is needed for replay.
+
+```sh
+lake build
+out=$(mktemp -d)
+python3 -S scripts/from_rpc.py examples/rpc/circle "$out/audit"
+python3 -S scripts/from_rpc.py examples/rpc/circle "$out/audit" --verify
+```
+
+In [the Circle example](examples/rpc/circle/), a single transaction pays two orders. The two log indices are 0 and 1. After a fork the same transaction appears in another block. A later refund of 0.250001 leaves the two deposits at **0.984566** and **1.234567**. [The alternate SQL export](examples/rpc/controls/circle-by-amount.csv) has the same balances at all five commits, yet misassigns both receipts.
+
+Exit 0 means closed and reconciled, 1 a proven discrepancy, 2 an input or tool error and 3 pending. Check the outer verdict. A pending window with complete evidence can already have a valid accounting proof. [The receipt proof](StablecoinLedger/Rpc.lean) keeps the full transaction order and original event positions. Large exports use an explicitly reported selection of relevant logs. [The guide](docs/rpc.md#what-the-kernel-checks) describes the evidence boundary.
+
+## Replay a normalized recording
 
 With [Lean 4.35.0](lean-toolchain) and Python 3.11+ installed, run from this repository. The replay needs no Node.js, network or Python packages.
 

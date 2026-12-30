@@ -1,0 +1,26 @@
+{
+  "version": 1,
+  "kind": "mint",
+  "chainId": 31337,
+  "token": "0x2249f43fb8c546fd644555be4dc5a39068de3de4",
+  "decimals": 6,
+  "confirmations": 2,
+  "anchorHeight": 20,
+  "anchorHash": "0x0707219f2341c04b291f7e3376f5d24353dc71a3c4ee67ce3688f8db6fc31015",
+  "orders": [
+    {
+      "id": 4101,
+      "payer": "0x0000000000000000000000000000000000000000",
+      "deposit": "0x22d491bde2303f2f43325b2108d26f1eaba1e32b",
+      "due": "1.000000",
+      "refundCap": "0.000000"
+    },
+    {
+      "id": 4102,
+      "payer": "0x0000000000000000000000000000000000000000",
+      "deposit": "0xe11ba2b4d45eaed5996cd0823791e0c93114882d",
+      "due": "1.000000",
+      "refundCap": "0.000000"
+    }
+  ]
+}

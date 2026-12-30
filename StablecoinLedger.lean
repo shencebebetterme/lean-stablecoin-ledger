@@ -194,3 +194,13 @@ theorem attribution_necessary {a b : Trace} (ha : Valid a) (hb : ¬ Valid b)
   exact hb ((spec b).mp accept)
 
 end StablecoinLedger
+
+namespace StablecoinLedger
+
+/-- The same journal proof can be used with an explicitly separate policy
+for a different source of credits, such as direct bridge mints. -/
+theorem history_iff (p : Policy) (frames : List Frame) :
+    inspect p 0 [] [] frames = none ↔ History p [] [] [] frames :=
+  ⟨replay_sound (by decide) (fun _ => rfl), fun h => replay_complete h 0⟩
+
+end StablecoinLedger
