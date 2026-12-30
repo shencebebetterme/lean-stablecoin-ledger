@@ -1,0 +1,9 @@
+name = "lean-stablecoin-ledger"
+version = "0.1.0"
+defaultTargets = ["StablecoinLedger"]
+
+[leanOptions]
+warningAsError = true
+
+[[lean_lib]]
+name = "StablecoinLedger"

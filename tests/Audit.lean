@@ -1,0 +1,30 @@
+import Lean
+import StablecoinLedger
+
+open Lean in
+run_cmd do
+  let modules := #[`StablecoinLedger.Journal, `StablecoinLedger.Model, `StablecoinLedger.Diagnostics,
+                   `StablecoinLedger]
+  let env ← getEnv
+  let mut count : Nat := 0
+  let mut seen : Nat := 0
+  for mod in env.header.moduleNames, data in env.header.moduleData do
+    if modules.contains mod then
+      seen := seen + 1
+      for info in data.constants do
+        if info.isAxiom then throwError "unexpected axiom declaration: {info.name}"
+        if info.isTheorem then
+          count := count + 1
+          for name in ← collectAxioms info.name do
+            unless [``propext, ``Classical.choice, ``Quot.sound].contains name do
+              throwError "unexpected axiom dependency {name} in {info.name}"
+  unless seen == modules.size && count != 0 do
+    throwError "incomplete audit"
+  logInfo m!"checked {count} theorem declarations in {seen} modules"
+
+#print axioms StablecoinLedger.transport
+#print axioms StablecoinLedger.ready_iff_depth
+#print axioms StablecoinLedger.at_cut
+#print axioms StablecoinLedger.sound
+#print axioms StablecoinLedger.complete
+#print axioms StablecoinLedger.attribution_necessary
